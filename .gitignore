@@ -1,0 +1,17 @@
+# Lua
+*.luac
+*.bak
+*.tmp
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+
+# Logs
+*.log
+
+# Backup files
+*~
