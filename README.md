@@ -1,13 +1,11 @@
 # GCDS Lua Project
 
-A Lua-based project with species and context menu scripts.
+Eclipse workshop for TTS
 
 ## Repository Structure
 
 - `src/` - main Lua source files
 - `src/species/` - species-specific Lua scripts
-- `docs/` - optional documentation
-- `tests/` - optional test files
 
 ## Getting Started
 
