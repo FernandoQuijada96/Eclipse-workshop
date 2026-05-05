@@ -1,6 +1,21 @@
+--[[ Lua code. See documentation: http://api.tabletopsimulator.com/ --]]
+
+local playerColorOrder = {"White","Yellow","Red","Green","Blue","Purple"}
+
+local playerTimers = {
+    White = 0, Yellow = 0, Red = 0,
+    Green = 0, Blue = 0, Purple = 0
+}
+
+local systemTimer = 0
+local activeTimerType = nil   -- "player" or "system"
+local activePlayerColor = nil
+local timerStart = nil
+local nextRoundStartPlayer = nil
+local roundDirection = "clockwise"   -- default
+
 discoveryTilePileGUID = "3c0b57"
 ancientPileGUID = "4d2372"
-
 wasteBagGUID = "8b0d5e"
 
 local startPlayerCardGUID = "dd7a2e"
@@ -69,12 +84,12 @@ local HomeSystemRotations = {
 }
 
 local AmbassadorPositions = {
-   White = {58.50, 0.1, -40.81},
-   Yellow = {14.50, 0.1, -40.81},
-   Red = {-29.50, 0.1, -40.81},
-   Green = {-58.50, 0.1, 40.81},
-   Blue = {-14.50, 0.1, 40.81},
-   Purple = {29.50, 0.1, 40.81},
+   White = {30.36, 0, -50},
+   Yellow = {-13.54, 0, -50},
+   Red = {-57.50, 0, -50},
+   Green = {-30.57, 0, 50},
+   Blue = {13.46, 0, 50},
+   Purple = {57.64, 0, 50},
 }
 
 local FirstDiscsGUID = {
@@ -217,7 +232,99 @@ local passed = {White = true, Yellow = true, Red = true,
                 Green = true, Blue = true, Purple = true}
 local passCheck = nil
 local currentMarble = nil
-local startPlayerColor = 'White'
+local startPlayerColor
+
+function startPlayerTimer(color)
+    --TO DO
+end
+function stopActiveTimer()
+    --TO DO
+end
+
+-- TO DO Use those functions
+function onPlayerTurnStart(player_color)
+    startPlayerTimer(player_color)
+end
+
+function onPlayerTurnEnd(player_color)
+    stopActiveTimer()
+end
+
+function prunePlayerColorOrder()
+    local seated = getSeatedPlayers() or {}
+    local seatedSet = {}
+    for _, color in ipairs(seated) do
+        seatedSet[color] = true
+    end
+
+    for i = #playerColorOrder, 1, -1 do
+        if not seatedSet[playerColorOrder[i]] then
+            table.remove(playerColorOrder, i)
+        end
+    end
+end
+
+function setRoundDirection(params)
+    local reverse = params and params.clockwise == false
+    roundDirection = reverse and "reverse" or "clockwise"
+    roundStartPlayer = params.startPlayer or roundStartPlayer
+    Global.setVar("isReverse", reverse)
+    Global.setVar("roundDirection", roundDirection)
+    Global.setVar("roundStartPlayer", roundStartPlayer)
+end
+
+function getRoundDirection()
+    local direction = Global.getVar("roundDirection") or roundDirection
+    if direction ~= "reverse" then
+        direction = "clockwise"
+    end
+    return direction
+end
+
+function getActivePlayerOrder()
+    local seated = getSeatedPlayers() or {}
+    local seatedSet = {}
+    for _, color in ipairs(seated) do
+        seatedSet[color] = true
+    end
+
+    local activeOrder = {}
+    for _, color in ipairs(playerColorOrder) do
+        if seatedSet[color] then
+            table.insert(activeOrder, color)
+        end
+    end
+
+    return activeOrder
+end
+
+function getTurnOrder(startColor)
+    local order = getActivePlayerOrder()
+    local reverse = getRoundDirection() == "reverse"
+    local n = #order
+    if n == 0 then return {} end
+
+    local startIndex = 1
+    for i, color in ipairs(order) do
+        if color == startColor then
+            startIndex = i
+            break
+        end
+    end
+
+    local result = {}
+    for i = 0, n - 1 do
+        local idx
+        if reverse then
+            idx = ((startIndex - 1 - i) % n) + 1
+        else
+            idx = ((startIndex - 1 + i) % n) + 1
+        end
+        table.insert(result, order[idx])
+    end
+
+    return result
+end
 
 function isGuidInBag(bag, guid)
     if not bag or not guid then return false end
@@ -382,27 +489,19 @@ function selectSpecie(params)
     local boardRotation = BoardRotations[params.color]
     local homeSystemPosition = HomeSystemPositions[params.color]
     local homeSystemRotation = HomeSystemRotations[params.color]
-	local firstColonyShipPosition = {24.00,0,-46}
+    local ambassadorPosition = AmbassadorPositions[params.color]
     local firstDiscGUID = FirstDiscsGUID[params.color]
     local firstShipGUID = FirstShipGUID[params.color][params.shipType]
     local resourcesGUID = ResourcesGUID[params.color]
+	
     local bagObject = getObjectFromGUID(params.bagGUID)
-	local ambassadorDistanceX = 2
 
-	local firstAmbassadorPosition = AmbassadorPositions[params.color]
-	local secondAmbassadorPosition = {}
-	local thirdAmbassadorPosition = {}
-	
-	
+	-- Set extra colony ship position
 	local colonyShipPosition 
 	if LeftColors[params.color] then 
-		colonyShipPosition = {firstColonyShipPosition[1], firstColonyShipPosition[2], firstColonyShipPosition[3] + 2}
-		secondAmbassadorPosition = {firstAmbassadorPosition[1] - ambassadorDistanceX, firstAmbassadorPosition[2], firstAmbassadorPosition[3]}
-		thirdAmbassadorPosition = {secondAmbassadorPosition[1] - ambassadorDistanceX, secondAmbassadorPosition[2], secondAmbassadorPosition[3]}
+		colonyShipPosition = {ambassadorPosition[1] + 5.52, ambassadorPosition[2], ambassadorPosition[3]}
 	else
-		colonyShipPosition = {firstColonyShipPosition[1], firstColonyShipPosition[2], firstColonyShipPosition[3] - 2}
-		secondAmbassadorPosition = {firstAmbassadorPosition[1] + ambassadorDistanceX, firstAmbassadorPosition[2], firstAmbassadorPosition[3]}
-		thirdAmbassadorPosition = {secondAmbassadorPosition[1] + ambassadorDistanceX, secondAmbassadorPosition[2], secondAmbassadorPosition[3]}
+		colonyShipPosition = {ambassadorPosition[1] - 5.52, ambassadorPosition[2], ambassadorPosition[3]}
 	end
 				
     -- If bag has objects draft from bag
@@ -423,22 +522,8 @@ function selectSpecie(params)
         })
 
         local ambassador = bagObject.takeObject({
-        guid = params.ambassadorGUID[1],
-        position = firstAmbassadorPosition,
-        rotation = boardRotation,
-        smooth = true
-        })
-		
-		local ambassador2 = bagObject.takeObject({
-        guid = params.ambassadorGUID[2],
-        position = secondAmbassadorPosition,
-        rotation = boardRotation,
-        smooth = true
-        })
-		
-		local ambassador3 = bagObject.takeObject({
-        guid = params.ambassadorGUID[3],
-        position = thirdAmbassadorPosition,
+        guid = params.ambassadorGUID,
+        position = ambassadorPosition,
         rotation = boardRotation,
         smooth = true
         })
@@ -459,15 +544,9 @@ function selectSpecie(params)
         local homeSystem = getObjectFromGUID(params.homeSystemGUID)
         homeSystem.setPosition(homeSystemPosition)
         homeSystem.setRotation(homeSystemRotation)
-        local ambassador = getObjectFromGUID(params.ambassadorGUID[1])
-        ambassador.setPositionSmooth(firstAmbassadorPosition, false, true)
+        local ambassador = getObjectFromGUID(params.ambassadorGUID)
+        ambassador.setPositionSmooth(ambassadorPosition, false, true)
         ambassador.setRotationSmooth(boardRotation, false, true)
-		local ambassador2 = getObjectFromGUID(params.ambassadorGUID[2])
-        ambassador2.setPositionSmooth(secondAmbassadorPosition, false, true)
-        ambassador2.setRotationSmooth(boardRotation, false, true)
-		local ambassador3 = getObjectFromGUID(params.ambassadorGUID[3])
-        ambassador3.setPositionSmooth(thirdAmbassadorPosition, false, true)
-        ambassador3.setRotationSmooth(boardRotation, false, true)
 		if params.extraColonyShipGUID and params.extraColonyShipGUID ~= "" then
 		    local extraColonyShip = getObjectFromGUID(params.extraColonyShipGUID)
             extraColonyShip.setPositionSmooth(colonyShipPosition, false, true)
@@ -591,8 +670,6 @@ function onLoad()
         getObjectFromGUID(id).interactable = false
     end
     shuffleEverything()
-    Turns.enable = false 
-    timerStartTime = nil
 end
 
 
@@ -628,13 +705,12 @@ end
 
 -- Main scripting function for round cleanup --
 function nextRound()
+    nextRoundStartPlayer = nil 
     local players = #getSeatedPlayers()
     local round = tonumber(RoundMarker.getDescription()) + 1
     local newTechs = players + 3
     if round > 8 then
         broadcastToAll("-- Game Over! --")
-        stopSystemTimer()
-        showTimers() 
         return
     elseif round == 1 then
         printToAll(string.format("- Setting up for %d players -", players),
@@ -643,10 +719,6 @@ function nextRound()
         setupTiles(players)
         newTechs = (players * 2) + 8
     end
-    Turns.enable = true
-    local isReverse = Global.getVar("isReverse") or false
-    Turns.order = buildTurnOrder(startPlayerColor, isReverse)
-    stopSystemTimer() 
     TechBag.shuffle()
     Wait.time(drawTech, 0.4, newTechs)
     refreshColonyShips()
@@ -654,12 +726,6 @@ function nextRound()
     advanceRound(round)
 	local startPlayerCard = getObjectFromGUID(startPlayerCardGUID)
 	startPlayerCard.call("returnStartPlayerCard", { saveMarbles = false })
-
-    startSystemTimer()
-    Wait.time(function()
-        stopSystemTimer()
-        setPassCards()
-    end, 60)
 end
 
 
@@ -686,7 +752,7 @@ end
 
 -- Watch and mark pass cards --
 function setPassCards()
-    if passCheck != nil then Wait.stop(passCheck) end
+    if passCheck ~= nil then Wait.stop(passCheck) end
     for color,guid in pairs(PassCards) do
         passed[color] = false
         local obj = getObjectFromGUID(guid)
@@ -701,12 +767,7 @@ end
 
 function setPassCheck()
     passCheck = Wait.condition(
-        function()
-            printToAll("- All Players Passed -", {0.8,0.8,0.8})
-            stopActivePlayerTimer()
-            Turns.enable = false
-            startSystemTimer()
-        end,
+        function() printToAll("- All Players Passed -", {0.8,0.8,0.8}) end,
         handlePassCards)
 end
 
@@ -720,23 +781,12 @@ function handlePassCards()
                 passed[color] = true
                 obj.setName("Passed!")
                 Wait.time(function() obj.setLock(true) end, 1)
-
-                -- Eliminate from turn order
-                local newOrder = {}
-                for _, c in ipairs(Turns.order) do
-                    if c ~= color then table.insert(newOrder, c) end
-                end
-                Turns.order = newOrder
-
-                -- If it's currently their turn, pass immediately
-                if Turns.turn_color == color then
-                        Turns.endTurn()
-                end
             end
         end
     end
     return allPlayersPassed
 end
+
 
 -- Toss extra sector 3 tiles for setup --
 function tossOuterSectors()
@@ -767,7 +817,7 @@ function moveTech(t)
     local num = tonumber(string.sub(code,2)) - 1
     local x,y,z = tBase[type].x, tBase[type].y, tBase[type].z
     if type == 'R' then
-        if num % 2 != 0 then
+        if num % 2 ~= 0 then
             z = z + offsetRare
             num = num - 1
         end
@@ -786,7 +836,7 @@ function onObjectPickUp(player, obj)
         Player[player].lift_height = 0.25
     end
     if obj.tag == "Chip" and obj.getQuantity() > 1 then
-        if string.find(obj.getName(), "Tech %-") != nil then
+        if string.find(obj.getName(), "Tech %-") ~= nil then
             obj.drop()
             obj.setVelocity(Vector(0,0,0))
         end
@@ -796,7 +846,7 @@ end
 
 -- Put unchosen reputation tiles back into the bag --
 function discardRep(obj)
-    if obj != nil then
+    if obj ~= nil then
         if obj.getName() == "Reputation" then
             obj.setRotation(Vector(0,270,180))
             ReputationBag.putObject(obj)
@@ -822,103 +872,6 @@ function blip(obj)
 end
 
 function rest(obj)
-    if obj != nil then return obj.resting end
+    if obj ~= nil then return obj.resting end
     return false
-end
-
--- ======================================================
--- SYSTEM TURNS AND TIMERS
--- ======================================================
-local PLAYER_ORDER = {"White", "Yellow", "Red", "Green", "Blue", "Purple"}
-local REVERSE_PLAYER_ORDER = {"Purple", "Blue", "Green", "Red", "Yellow", "White"}
-
-local playerTimers    = { White=0, Yellow=0, Red=0, Green=0, Blue=0, Purple=0 }
-local systemTimer     = 0
-local systemStartTime = nil
-local timerStartTime  = nil
-
-function formatTime(seconds)
-    local m = math.floor(seconds / 60)
-    local s = math.floor(seconds % 60)
-    if m > 0 then return string.format("%dm %ds", m, s)
-    else return string.format("%ds", s) end
-end
-
-function stopActivePlayerTimer()
-    local color = Turns and Turns.turn_color
-    if color and playerTimers[color] ~= nil and timerStartTime ~= nil then
-        playerTimers[color] = playerTimers[color] + (os.clock() - timerStartTime)
-    end
-    timerStartTime = nil
-end
-
-function startActivePlayerTimer()
-    if Turns and Turns.turn_color and playerTimers[Turns.turn_color] ~= nil then
-        timerStartTime = os.clock()
-    end
-end
-
-function startSystemTimer()
-    systemStartTime = os.clock()
-end
-
-function stopSystemTimer()
-    if systemStartTime ~= nil then
-        systemTimer = systemTimer + (os.clock() - systemStartTime)
-        systemStartTime = nil
-    end
-end
-
-function showTimers()
-    printToAll("=============================", {1,1,1})
-    printToAll("  TIEMPOS DE PARTIDA", {1,1,0})
-    printToAll("=============================", {1,1,1})
-    for _, color in ipairs(PLAYER_ORDER) do
-        local seated = getSeatedPlayers()
-        for _, sc in ipairs(seated) do
-            if sc == color then
-                local name = (Player[color] and Player[color].steam_name) or color
-                printToAll(name .. ": " .. formatTime(playerTimers[color]), ColorTintValues[color])
-                break
-            end
-        end
-    end
-    printToAll("Sistema: " .. formatTime(systemTimer), {1, 0.8, 0.3})
-    printToAll("=============================", {1,1,1})
-end
-
-function buildTurnOrder(firstColor, reverse)
-    local seated = {}
-    for _, c in ipairs(getSeatedPlayers()) do seated[c] = true end
-    local orderList = reverse and REVERSE_PLAYER_ORDER or PLAYER_ORDER
-    local startIdx = 1
-    for i, c in ipairs(orderList) do
-        if c == firstColor then startIdx = i break end
-    end
-    local order = {}
-    for i = 0, #orderList - 1 do
-        local idx = ((startIdx - 1 + i) % #orderList) + 1
-        local c = orderList[idx]
-        if seated[c] then
-            table.insert(order, c)
-        end
-    end
-    return order
-end
-
-function onPlayerTurn(player_color, previous_color)
-    if previous_color and playerTimers[previous_color] ~= nil then
-        if timerStartTime ~= nil then
-            playerTimers[previous_color] = playerTimers[previous_color] + (os.clock() - timerStartTime)
-        end
-    end
-    timerStartTime = os.clock()
-end
-
-function onChat(message, player)
-    if string.lower(message) == "!tiempos" then
-        showTimers()
-        return false
-    end
-    return true
 end

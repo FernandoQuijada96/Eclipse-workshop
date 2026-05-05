@@ -16,6 +16,7 @@ function onFirstPassPlayer(player_color)
     print("¡" .. playerName .." ha pasado primero! Ronda " .. round)    
 	Global.call("moveStartPlayerCard", { color = player_color})
 	Global.call("saveAllMarblesToBag")
+	Global.setVar("nextRoundStartPlayer", player_color)
 	
 	local leftColorIndex = getLeftColor(player_color)
 	local rightColorIndex = getRightColor(player_color)
